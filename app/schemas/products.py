@@ -46,6 +46,7 @@ class ProductRequest(BaseModel):
     description_id: int | None = None
     description: ProductDescriptionRequest | None = None
     category_ids: list[int] = Field(default_factory=list)
+    primary_category_id: int | None = None
     stock_quantity: int = Field(default=0, ge=0)
     supplier_products: list[SupplierProductRequest] | None = None
 
@@ -69,6 +70,7 @@ class ProductUpdateRequest(BaseModel):
     active: bool | None = None
     description: ProductDescriptionRequest | None = None
     category_ids: list[int] | None = None
+    primary_category_id: int | None = None
     stock_quantity: int | None = Field(default=None, ge=0)
 
     @field_validator("name", "slug")

@@ -23,8 +23,7 @@ def public_products_query():
 
 def public_product(product: Product) -> dict:
     images = sorted(product.images, key=lambda image: (image.order, image.id))
-    categories = sorted({category_slug(category.name) for category in product.categories})
-    supported = {"maquiagem", "skincare", "corpo", "cabelos", "perfumes"}
+    categories = sorted({category.slug for category in product.categories if category.active})
     stock = max(0, product.stock.total_quantity) if product.stock else 0
     description = product.description
     reviews = product.reviews
@@ -33,7 +32,9 @@ def public_product(product: Product) -> dict:
         "price": product.price, "image": images[0].url if images else "",
         "images": [{"url": image.url, "alt": image.alt_text or product.name} for image in images],
         "categories": categories,
-        "category": next((category for category in categories if category in supported), None),
+        "category": next((category.slug for category in product.categories
+                          if category.id == product.primary_category_id and category.active),
+                         categories[0] if categories else None),
         "subcategory": product.product_type or "",
         "description": description.text if description else "",
         "composition": (description.ingredients or "") if description else "",

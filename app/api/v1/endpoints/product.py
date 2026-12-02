@@ -67,6 +67,7 @@ def admin_product(product: Product) -> dict:
                    for index, image in enumerate(images)],
         "categories": [{"id": category.id, "name": category.name} for category in categories],
         "category_ids": [category.id for category in categories],
+        "primary_category_id": product.primary_category_id,
         "description": ({"text": product.description.text,
                          "usage_tips": product.description.usage_tips,
                          "ingredients": product.description.ingredients}
@@ -82,12 +83,17 @@ def load_admin_product(session: Session, product_id: UUID) -> Product:
     return product
 
 
-def replace_categories(session: Session, product: Product, category_ids: list[int]) -> None:
+def replace_categories(session: Session, product: Product, category_ids: list[int], primary_category_id: int | None = None) -> None:
     unique_ids = list(dict.fromkeys(category_ids))
     categories = session.exec(select(Category).where(Category.id.in_(unique_ids))).all() if unique_ids else []
     if len(categories) != len(unique_ids):
         raise HTTPException(status_code=422, detail="Uma ou mais categorias nao existem")
+    if any(not category.active for category in categories):
+        raise HTTPException(status_code=422, detail="Categorias inativas nao podem receber produtos")
+    if primary_category_id is not None and primary_category_id not in unique_ids:
+        raise HTTPException(status_code=422, detail="A categoria principal deve estar entre as categorias do produto")
     product.categories = list(categories)
+    product.primary_category_id = primary_category_id or (unique_ids[0] if unique_ids else None)
 
 
 def update_description(session: Session, product: Product, payload) -> None:
@@ -173,7 +179,7 @@ def create_product(payload: ProductRequest, session: _SessionDep, user: AdminUse
             raise HTTPException(status_code=400, detail="Slug ja existe")
 
         product_data = payload.model_dump(
-            exclude={"supplier_products", "description", "category_ids", "stock_quantity"},
+            exclude={"supplier_products", "description", "category_ids", "primary_category_id", "stock_quantity"},
             exclude_none=True,
         )
         product_data["slug"] = slug
@@ -195,7 +201,7 @@ def create_product(payload: ProductRequest, session: _SessionDep, user: AdminUse
             )
         if payload.description:
             update_description(session, product, payload.description)
-        replace_categories(session, product, payload.category_ids)
+        replace_categories(session, product, payload.category_ids, payload.primary_category_id)
 
         if payload.supplier_products:
             upsert_supplier_products(
@@ -248,7 +254,7 @@ def update_product(
 
     values = payload.model_dump(
         exclude_unset=True, exclude_none=True,
-        exclude={"active", "description", "category_ids", "stock_quantity"},
+        exclude={"active", "description", "category_ids", "primary_category_id", "stock_quantity"},
     )
     if "name" in values and values["name"] != product.name:
         existing = session.exec(select(Product).where(Product.name == values["name"])).first()
@@ -266,7 +272,7 @@ def update_product(
     if "description" in payload.model_fields_set:
         update_description(session, product, payload.description)
     if payload.category_ids is not None:
-        replace_categories(session, product, payload.category_ids)
+        replace_categories(session, product, payload.category_ids, payload.primary_category_id)
     if payload.stock_quantity is not None:
         session.flush()
         StockService.adjust_stock_quantity(product.slug, payload.stock_quantity, session)
