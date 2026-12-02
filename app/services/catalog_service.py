@@ -17,7 +17,7 @@ def public_products_query():
     return select(Product).where(Product.active == True).options(
         selectinload(Product.images), selectinload(Product.categories),
         selectinload(Product.description), selectinload(Product.stock),
-        selectinload(Product.reviews),
+        selectinload(Product.reviews), selectinload(Product.brand),
     ).order_by(Product.created_at.desc(), Product.id)
 
 
@@ -30,6 +30,7 @@ def public_product(product: Product) -> dict:
     return {
         "id": str(product.id), "slug": product.slug, "name": product.name,
         "price": product.price, "image": images[0].url if images else "",
+        "brand": product.brand.name if product.brand else None,
         "images": [{"url": image.url, "alt": image.alt_text or product.name} for image in images],
         "categories": categories,
         "category": next((category.slug for category in product.categories
