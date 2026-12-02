@@ -22,7 +22,7 @@ from app.models.stockMovement import StockMovement, StockMovementType
 def test_public_catalog_uses_persisted_categories_details_images_and_stock():
     with Session(engine) as session:
         product = Product(name="Perfume cadastrado", slug="perfume-cadastrado", price=199.9,
-                          volume="50 ml", color="Rosa", categories=[Category(name="Perfumes")],
+                          volume="50 ml", color="Rosa", categories=[Category(name="Perfumes", slug="perfumes")],
                           description=Description(text="Descrição cadastrada", ingredients="Composição cadastrada", usage_tips="Uso cadastrado"))
         session.add(product)
         session.flush()

@@ -47,6 +47,7 @@ class Product(SQLModel, table=True):
     # 🔗 RELAÇÕES CORRETAS
 
     brand_id: Optional[int] = Field(default=None, foreign_key="brand.id", index=True)
+    primary_category_id: Optional[int] = Field(default=None, foreign_key="category.id", index=True)
     description_id: Optional[int] = Field(default=None, foreign_key="description.id", index=True)
 
     brand: Optional["Brand"] = Relationship(back_populates="products")

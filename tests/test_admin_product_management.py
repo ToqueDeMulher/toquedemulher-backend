@@ -22,7 +22,7 @@ def admin_headers():
 
 def add_category(name="Perfumes"):
     with Session(engine) as session:
-        category = Category(name=name)
+        category = Category(name=name, slug=name.lower().replace(" ", "-"))
         session.add(category)
         session.commit()
         session.refresh(category)
