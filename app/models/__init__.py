@@ -2,6 +2,7 @@
 # os conheca ao criar tabelas.
 from app.models.address import Address
 from app.models.announcement import AnnouncementMessage, AnnouncementRevision
+from app.models.banner import BannerAsset, BannerRevision, BannerSlide
 from app.models.brand import Brand
 from app.models.cart import Cart
 from app.models.cartItem import CartItem
@@ -31,6 +32,9 @@ __all__ = [
     "Address",
     "AnnouncementMessage",
     "AnnouncementRevision",
+    "BannerAsset",
+    "BannerRevision",
+    "BannerSlide",
     "Brand",
     "Category",
     "CategoryProductLink",
