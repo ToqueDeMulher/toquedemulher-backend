@@ -30,7 +30,27 @@ retirá-los da vitrine sem apagar histórico ou vínculos com pedidos.
 - `GET /products/admin/{id}`: dados administrativos completos.
 - `PATCH /products/{id}`: altera os campos básicos, descrição, categorias e
   quantidade absoluta em estoque. Ajustes de estoque geram movimento do tipo
-  `ADJUSTMENT`.
+  `ADJUSTMENT`. Envie `expected_stock_quantity` com o saldo exibido ao abrir a
+  edição: se uma venda, reserva ou entrada alterou o saldo nesse intervalo, a
+  API responde `409` com `detail.current_quantity` e não grava nada. Um saldo
+  igual ao atual não cria movimento vazio.
+
+## Estoque
+
+- `POST /products/{id}/stock/adjustments`: `{ quantity, expected_quantity?, reason? }`.
+  Define o saldo absoluto, registra `ADJUSTMENT` com o motivo informado e
+  devolve `previous_quantity`, `quantity`, `difference` e `changed`. Usa a
+  mesma proteção `409` de `PATCH`. Produtos antigos sem linha de saldo
+  recebem uma no primeiro ajuste.
+- `GET /products/{id}/stock/movements?limit=20`: últimas movimentações
+  (entrada, saída, ajuste, devolução), da mais recente para a mais antiga.
+
+### Por que o estoque "não refletia"
+
+O formulário de edição sempre enviava a quantidade exibida ao abri-lo. Se um
+checkout reservasse unidades enquanto o formulário estava aberto, salvar
+qualquer outro campo regravava o saldo antigo e apagava a reserva. A
+verificação de saldo esperado elimina essa sobrescrita silenciosa.
 
 ## Imagens
 

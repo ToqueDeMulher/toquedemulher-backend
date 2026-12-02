@@ -72,6 +72,9 @@ class ProductUpdateRequest(BaseModel):
     category_ids: list[int] | None = None
     primary_category_id: int | None = None
     stock_quantity: int | None = Field(default=None, ge=0)
+    # Balance the administrator saw before editing. When present, the update is
+    # rejected with 409 if checkout or another operation changed it meanwhile.
+    expected_stock_quantity: int | None = Field(default=None, ge=0)
 
     @field_validator("name", "slug")
     @classmethod

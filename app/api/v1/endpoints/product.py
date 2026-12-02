@@ -3,7 +3,16 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
@@ -16,9 +25,14 @@ from app.models.description import Description
 from app.models.product import Product
 from app.models.productImage import ProductImage
 from app.models.stock import Stock
-from app.models.stockMovement import StockMovementType
+from app.models.stockMovement import StockMovement, StockMovementType
 from app.schemas.product_images import ProductImageResponse
 from app.schemas.products import ProductRequest, ProductUpdateRequest
+from app.schemas.stock import (
+    StockAdjustmentRequest,
+    StockAdjustmentResponse,
+    StockMovementResponse,
+)
 from app.services.catalog_service import public_product, public_products_query
 from app.services.service import generate_unique_slug, upload_to_supabase
 from app.services.stockMovementService import create_stock_movement
@@ -129,7 +143,8 @@ def validate_publishable(product: Product) -> None:
 
 @router.get("/admin/categories")
 def list_admin_categories(session: _SessionDep, _: AdminUser):
-    return session.exec(select(Category).order_by(Category.name)).all()
+    # Inactive categories are returned (flagged) so existing links stay visible in edit forms.
+    return session.exec(select(Category).order_by(Category.sort_order, Category.name)).all()
 
 
 @router.get("/admin/all")
@@ -254,7 +269,8 @@ def update_product(
 
     values = payload.model_dump(
         exclude_unset=True, exclude_none=True,
-        exclude={"active", "description", "category_ids", "primary_category_id", "stock_quantity"},
+        exclude={"active", "description", "category_ids", "primary_category_id",
+                 "stock_quantity", "expected_stock_quantity"},
     )
     if "name" in values and values["name"] != product.name:
         existing = session.exec(select(Product).where(Product.name == values["name"])).first()
@@ -275,7 +291,10 @@ def update_product(
         replace_categories(session, product, payload.category_ids, payload.primary_category_id)
     if payload.stock_quantity is not None:
         session.flush()
-        StockService.adjust_stock_quantity(product.slug, payload.stock_quantity, session)
+        StockService.adjust_product_stock(
+            product.id, payload.stock_quantity, session,
+            expected_quantity=payload.expected_stock_quantity,
+        )
     session.flush()
     if payload.active is True:
         refreshed = load_admin_product(session, product.id)
@@ -293,6 +312,42 @@ def update_product(
         logger.exception("Erro de integridade ao atualizar produto: id=%s", product_id)
         raise HTTPException(status_code=400, detail="Dados do produto ja existem") from exc
     return admin_product(load_admin_product(session, product.id))
+
+
+@router.post("/{product_id}/stock/adjustments", response_model=StockAdjustmentResponse)
+def adjust_product_stock(
+    product_id: UUID, payload: StockAdjustmentRequest, session: _SessionDep, _: AdminUser,
+):
+    _, stock, previous, difference = StockService.adjust_product_stock(
+        product_id, payload.quantity, session,
+        expected_quantity=payload.expected_quantity, reason=payload.reason,
+    )
+    session.commit()
+    session.refresh(stock)
+    return StockAdjustmentResponse(
+        product_id=str(product_id), previous_quantity=previous,
+        quantity=stock.total_quantity, difference=difference,
+        changed=difference != 0, updated_at=stock.updated_at,
+    )
+
+
+@router.get("/{product_id}/stock/movements", response_model=list[StockMovementResponse])
+def list_stock_movements(
+    product_id: UUID, session: _SessionDep, _: AdminUser,
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    if not session.get(Product, product_id):
+        raise HTTPException(status_code=404, detail="Produto nao encontrado")
+    movements = session.exec(
+        select(StockMovement).where(StockMovement.product_id == product_id)
+        .order_by(StockMovement.created_at.desc()).limit(limit)
+    ).all()
+    return [StockMovementResponse(
+        id=str(item.id), movement_type=item.movement_type.value if hasattr(item.movement_type, "value")
+        else str(item.movement_type),
+        quantity=item.quantity, reason=item.reason,
+        order_id=str(item.order_id) if item.order_id else None, created_at=item.created_at,
+    ) for item in movements]
 
 
 @router.post("/{product_id}/publish")
