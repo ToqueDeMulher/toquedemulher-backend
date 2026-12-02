@@ -20,6 +20,7 @@ from sqlmodel import Session, select
 from app.api.dependencies import AdminUser, _SessionDep
 from app.core.db import Database
 from app.core.time import utc_now
+from app.models.brand import Brand
 from app.models.category import Category
 from app.models.description import Description
 from app.models.product import Product
@@ -27,7 +28,11 @@ from app.models.productImage import ProductImage
 from app.models.stock import Stock
 from app.models.stockMovement import StockMovement, StockMovementType
 from app.schemas.product_images import ProductImageResponse
-from app.schemas.products import ProductRequest, ProductUpdateRequest
+from app.schemas.products import (
+    REQUIRED_PRODUCT_FIELDS,
+    ProductRequest,
+    ProductUpdateRequest,
+)
 from app.schemas.stock import (
     StockAdjustmentRequest,
     StockAdjustmentResponse,
@@ -64,7 +69,21 @@ def admin_product_query():
     return select(Product).options(
         selectinload(Product.images), selectinload(Product.categories),
         selectinload(Product.description), selectinload(Product.stock),
+        selectinload(Product.brand),
     )
+
+
+ATTRIBUTE_FIELDS = (
+    "volume", "target_audience", "product_type", "skin_type", "hair_type", "color",
+    "fragrance", "spf", "vegan", "cruelty_free", "hypoallergenic",
+    "shipping_width", "shipping_height", "shipping_length", "shipping_weight",
+)
+
+
+def product_status(product: Product) -> str:
+    if product.archived_at is not None:
+        return "archived"
+    return "published" if product.active else "draft"
 
 
 def admin_product(product: Product) -> dict:
@@ -73,13 +92,19 @@ def admin_product(product: Product) -> dict:
     return {
         "id": str(product.id), "name": product.name, "slug": product.slug,
         "price": product.price, "active": product.active,
-        "status": "published" if product.active else "draft",
+        "status": product_status(product),
+        "archived_at": product.archived_at,
+        "created_at": product.created_at, "updated_at": product.updated_at,
+        "brand_id": product.brand_id,
+        "brand": {"id": product.brand.id, "name": product.brand.name} if product.brand else None,
+        **{field: getattr(product, field) for field in ATTRIBUTE_FIELDS},
         "image": images[0].url if images else "",
         "images": [{"id": image.id, "url": image.url,
                     "alt_text": image.alt_text, "order": image.order,
                     "is_primary": index == 0}
                    for index, image in enumerate(images)],
-        "categories": [{"id": category.id, "name": category.name} for category in categories],
+        "categories": [{"id": category.id, "name": category.name, "active": category.active}
+                       for category in categories],
         "category_ids": [category.id for category in categories],
         "primary_category_id": product.primary_category_id,
         "description": ({"text": product.description.text,
@@ -110,6 +135,11 @@ def replace_categories(session: Session, product: Product, category_ids: list[in
     product.primary_category_id = primary_category_id or (unique_ids[0] if unique_ids else None)
 
 
+def ensure_brand(session: Session, brand_id: int | None) -> None:
+    if brand_id is not None and not session.get(Brand, brand_id):
+        raise HTTPException(status_code=422, detail="Marca nao encontrada")
+
+
 def update_description(session: Session, product: Product, payload) -> None:
     if payload is None:
         return
@@ -126,6 +156,8 @@ def update_description(session: Session, product: Product, payload) -> None:
 
 
 def validate_publishable(product: Product) -> None:
+    if product.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Restaure o produto arquivado antes de publicar")
     missing = []
     if not product.description or not product.description.text.strip():
         missing.append("descricao")
@@ -150,17 +182,24 @@ def list_admin_categories(session: _SessionDep, _: AdminUser):
 @router.get("/admin/all")
 def list_admin_products(
     session: _SessionDep, _: AdminUser, search: str | None = None,
-    status: str | None = None, category_id: int | None = None,
+    status: str | None = None, category_id: int | None = None, brand_id: int | None = None,
 ):
     query = admin_product_query().order_by(Product.created_at.desc())
     if search:
         query = query.where(Product.name.ilike(f"%{search.strip()}%"))
+    if status == "archived":
+        query = query.where(Product.archived_at.is_not(None))
+    else:
+        # Archived products only appear when explicitly requested.
+        query = query.where(Product.archived_at.is_(None))
     if status == "published":
         query = query.where(Product.active == True)
     elif status == "draft":
         query = query.where(Product.active == False)
     if category_id is not None:
         query = query.where(Product.categories.any(Category.id == category_id))
+    if brand_id is not None:
+        query = query.where(Product.brand_id == brand_id)
     return [admin_product(product) for product in session.exec(query).all()]
 
 
@@ -198,6 +237,7 @@ def create_product(payload: ProductRequest, session: _SessionDep, user: AdminUse
             exclude_none=True,
         )
         product_data["slug"] = slug
+        ensure_brand(session, payload.brand_id)
         # New products are persisted as drafts. Publication is a separate,
         # validated operation performed after images have been uploaded.
         product_data["active"] = False
@@ -267,11 +307,16 @@ def update_product(
     if not product:
         raise HTTPException(status_code=404, detail="Produto nao encontrado")
 
-    values = payload.model_dump(
-        exclude_unset=True, exclude_none=True,
-        exclude={"active", "description", "category_ids", "primary_category_id",
-                 "stock_quantity", "expected_stock_quantity"},
-    )
+    values = {
+        field: value for field, value in payload.model_dump(
+            exclude_unset=True,
+            exclude={"active", "description", "category_ids", "primary_category_id",
+                     "stock_quantity", "expected_stock_quantity"},
+        ).items()
+        if value is not None or field not in REQUIRED_PRODUCT_FIELDS
+    }
+    if "brand_id" in values:
+        ensure_brand(session, values["brand_id"])
     if "name" in values and values["name"] != product.name:
         existing = session.exec(select(Product).where(Product.name == values["name"])).first()
         if existing and existing.id != product.id:
@@ -348,6 +393,97 @@ def list_stock_movements(
         quantity=item.quantity, reason=item.reason,
         order_id=str(item.order_id) if item.order_id else None, created_at=item.created_at,
     ) for item in movements]
+
+
+@router.post("/{product_id}/archive")
+def archive_product(product_id: UUID, session: _SessionDep, _: AdminUser):
+    product = load_admin_product(session, product_id)
+    now = utc_now()
+    product.active = False
+    product.archived_at = product.archived_at or now
+    product.updated_at = now
+    session.add(product)
+    session.commit()
+    return admin_product(load_admin_product(session, product_id))
+
+
+@router.post("/{product_id}/unarchive")
+def unarchive_product(product_id: UUID, session: _SessionDep, _: AdminUser):
+    product = load_admin_product(session, product_id)
+    product.archived_at = None  # Restored products return as drafts.
+    product.updated_at = utc_now()
+    session.add(product)
+    session.commit()
+    return admin_product(load_admin_product(session, product_id))
+
+
+def unique_copy_name(session: Session, name: str) -> str:
+    base = f"{name} (cópia)"
+    candidate, counter = base, 1
+    while session.exec(select(Product.id).where(Product.name == candidate)).first():
+        counter += 1
+        candidate = f"{name} (cópia {counter})"
+    return candidate
+
+
+@router.post("/{product_id}/duplicate", status_code=201)
+def duplicate_product(product_id: UUID, session: _SessionDep, _: AdminUser):
+    """Copy catalogue data into a new draft. Stock, suppliers and history stay with the original."""
+    source = load_admin_product(session, product_id)
+    name = unique_copy_name(session, source.name)
+    copy = Product(
+        name=name, slug=generate_unique_slug(session, name), price=source.price, active=False,
+        brand_id=source.brand_id, **{field: getattr(source, field) for field in ATTRIBUTE_FIELDS},
+    )
+    session.add(copy)
+    session.flush()
+    session.add(Stock(product_id=copy.id, total_quantity=0))
+    if source.description:
+        description = Description(text=source.description.text,
+                                  usage_tips=source.description.usage_tips,
+                                  ingredients=source.description.ingredients)
+        session.add(description)
+        session.flush()
+        copy.description_id = description.id
+    copy.categories = [category for category in source.categories if category.active]
+    copy.primary_category_id = (
+        source.primary_category_id
+        if any(category.id == source.primary_category_id for category in copy.categories)
+        else (copy.categories[0].id if copy.categories else None)
+    )
+    # Image rows point at the same stored files; files are never deleted by the API.
+    for image in sorted(source.images, key=lambda item: (item.order, item.id)):
+        session.add(ProductImage(product_id=copy.id, url=image.url, order=image.order,
+                                 alt_text=image.alt_text))
+    session.add(copy)
+    session.commit()
+    return admin_product(load_admin_product(session, copy.id))
+
+
+@router.delete("/{product_id}/images/{image_id}")
+def delete_product_image(product_id: UUID, image_id: int, session: _SessionDep, _: AdminUser):
+    product = load_admin_product(session, product_id)
+    images = sorted(product.images, key=lambda image: (image.order, image.id))
+    target = next((image for image in images if image.id == image_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Imagem nao encontrada")
+    if product.active and len(images) == 1:
+        raise HTTPException(
+            status_code=409,
+            detail="Produtos publicados precisam de ao menos uma imagem. Envie outra antes de remover.",
+        )
+    product.images.remove(target)
+    session.delete(target)
+    session.flush()
+    remaining = [image for image in images if image.id != image_id]
+    for order, image in enumerate(remaining, start=1):
+        image.order = order
+        session.add(image)
+    product.updated_at = utc_now()
+    session.add(product)
+    session.commit()
+    session.expire_all()
+    return admin_product(load_admin_product(session, product_id))
 
 
 @router.post("/{product_id}/publish")

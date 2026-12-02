@@ -17,7 +17,7 @@ from app.api.v1.endpoints import (
     weebhook,
     contact,
 )
-from app.api.v1.endpoints import categories
+from app.api.v1.endpoints import brands, categories
 from app.core.settings import settings
 
 api_router = APIRouter(prefix=settings.API_V1_PREFIX)
@@ -26,6 +26,7 @@ api_router.include_router(admin.router)
 api_router.include_router(announcements.router)
 api_router.include_router(product.router)
 api_router.include_router(categories.router)
+api_router.include_router(brands.router)
 api_router.include_router(payments.router)
 api_router.include_router(user.router)
 api_router.include_router(weebhook.router)
