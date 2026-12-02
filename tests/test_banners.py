@@ -79,6 +79,13 @@ def test_public_endpoint_keeps_storefront_fallback_before_first_publication():
     assert response.headers["cache-control"] == "no-store"
 
 
+def test_oversize_banner_is_rejected_before_contacting_storage(storage, monkeypatch):
+    monkeypatch.setattr(settings, "BANNER_IMAGE_MAX_BYTES", 128)
+    response = upload(auth(), png(1600, 600) + b"x" * 256)
+    assert response.status_code == 413
+    assert storage == []
+
+
 @pytest.mark.parametrize("data,expected", [
     (png(1600, 600), ("image/png", 1600, 600)),
     (webp_vp8x(2400, 900), ("image/webp", 2400, 900)),

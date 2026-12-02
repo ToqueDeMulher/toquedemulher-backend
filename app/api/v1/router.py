@@ -3,6 +3,7 @@ from app.api.v1.endpoints import (
     abacatepay_webhook,
     announcements,
     banners,
+    brands,
     addressRouter,
     shipping,
     brasilApi,
@@ -26,6 +27,7 @@ api_router = APIRouter(prefix=settings.API_V1_PREFIX)
 api_router.include_router(admin.router)
 api_router.include_router(announcements.router)
 api_router.include_router(banners.router)
+api_router.include_router(brands.router)
 api_router.include_router(product.router)
 api_router.include_router(categories.router)
 api_router.include_router(payments.router)

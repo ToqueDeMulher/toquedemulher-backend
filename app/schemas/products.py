@@ -72,6 +72,27 @@ class ProductUpdateRequest(BaseModel):
     category_ids: list[int] | None = None
     primary_category_id: int | None = None
     stock_quantity: int | None = Field(default=None, ge=0)
+    # Balance the administrator saw before editing. When present, the update is
+    # rejected with 409 if checkout or another operation changed it meanwhile.
+    expected_stock_quantity: int | None = Field(default=None, ge=0)
+
+    # Catalogue attributes editable after creation. Sending null clears them.
+    brand_id: int | None = None
+    volume: str | None = Field(default=None, max_length=60)
+    shipping_width: float | None = Field(default=None, gt=0, le=300)
+    shipping_height: float | None = Field(default=None, gt=0, le=300)
+    shipping_length: float | None = Field(default=None, gt=0, le=300)
+    shipping_weight: float | None = Field(default=None, gt=0, le=1000)
+    target_audience: str | None = Field(default=None, max_length=60)
+    product_type: str | None = Field(default=None, max_length=80)
+    skin_type: str | None = Field(default=None, max_length=80)
+    hair_type: str | None = Field(default=None, max_length=80)
+    color: str | None = Field(default=None, max_length=80)
+    fragrance: str | None = Field(default=None, max_length=80)
+    spf: int | None = Field(default=None, ge=0, le=100)
+    vegan: bool | None = None
+    cruelty_free: bool | None = None
+    hypoallergenic: bool | None = None
 
     @field_validator("name", "slug")
     @classmethod
@@ -82,6 +103,18 @@ class ProductUpdateRequest(BaseModel):
         if not value:
             raise ValueError("O campo nao pode estar vazio")
         return value
+
+    @field_validator("volume", "target_audience", "product_type", "skin_type",
+                     "hair_type", "color", "fragrance")
+    @classmethod
+    def blank_to_null(cls, value: str | None):
+        if value is None:
+            return value
+        return value.strip() or None
+
+
+# Fields that must never be cleared through PATCH; null means "keep".
+REQUIRED_PRODUCT_FIELDS = {"name", "slug", "price", "vegan", "cruelty_free", "hypoallergenic"}
 
 
 class ProductResponse(BaseModel):

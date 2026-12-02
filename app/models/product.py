@@ -43,6 +43,9 @@ class Product(SQLModel, table=True):
 
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+    # Archived products leave the admin's working list and cannot be published
+    # until restored. Order history keeps pointing at the same row.
+    archived_at: Optional[datetime] = Field(default=None, index=True)
 
     # 🔗 RELAÇÕES CORRETAS
 

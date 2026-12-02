@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     PRODUCT_IMAGE_MAX_BYTES: int = 5 * 1024 * 1024
     # Homepage banners live in the same public bucket, under their own folder.
     SUPABASE_BANNER_FOLDER: str = "banners"
-    BANNER_IMAGE_MAX_BYTES: int = 8 * 1024 * 1024
+    BANNER_IMAGE_MAX_BYTES: int = 5 * 1024 * 1024
     CREATE_TABLES_ON_STARTUP: bool = False
 
     PAYMENT_PROVIDER: Literal["abacatepay", "stripe"] = "abacatepay"
